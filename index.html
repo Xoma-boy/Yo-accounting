@@ -159,12 +159,39 @@ function rewardAnalysis(accountId,date,extraAmount){
 }
 function randomNotLast(max,key){let n=Math.floor(Math.random()*max),last=Number(localStorage.getItem(key));if(max>1&&n===last)n=(n+1+Math.floor(Math.random()*(max-1)))%max;localStorage.setItem(key,String(n));return n}
 function closeReward(){const v=$('rewardVideo');v.pause();v.removeAttribute('src');v.load();hide('rewardOverlay');document.body.classList.remove('reward-open')}
+let normalVideoCache={files:[],loadedAt:0};
+async function getNormalVideos(){
+  if(normalVideoCache.files.length&&Date.now()-normalVideoCache.loadedAt<60000)return normalVideoCache.files;
+  try{
+    const response=await fetch('https://api.github.com/repos/Xoma-boy/Yo-accounting/contents/normal?ref=main&_='+Date.now(),{cache:'no-store',headers:{Accept:'application/vnd.github+json'}});
+    if(!response.ok)throw new Error('GitHub API '+response.status);
+    const files=await response.json();
+    const videos=files.filter(file=>file.type==='file'&&/\.mp4$/i.test(file.name)).sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true})).map(file=>'./normal/'+encodeURIComponent(file.name));
+    normalVideoCache={files:videos,loadedAt:Date.now()};
+    return videos;
+  }catch(error){
+    console.warn('GitHub API недоступен, проверяю numbered MP4 напрямую:',error);
+    const checks=await Promise.all(Array.from({length:200},async(_,i)=>{const src='./normal/'+(i+1)+'.mp4';try{const response=await fetch(src+'?check='+Date.now(),{method:'HEAD',cache:'no-store'});return response.ok?src:null}catch{return null}}));
+    const videos=checks.filter(Boolean);
+    normalVideoCache={files:videos,loadedAt:Date.now()};
+    return videos;
+  }
+}
 async function showReward(result){
   const category=result.isRecord?'record':result.pct<=.90?'low':result.pct<=1.20?'normal':'high';
-  const VIDEO_COUNTS={low:5,normal:10,high:5,record:5};
-  const videoIndex=randomNotLast(VIDEO_COUNTS[category]||5,'reward-video-'+category)+1,quote=REWARD_QUOTES[randomNotLast(REWARD_QUOTES.length,'reward-quote')];
+  const VIDEO_COUNTS={low:5,high:5,record:5};
+  const quote=REWARD_QUOTES[randomNotLast(REWARD_QUOTES.length,'reward-quote')];
+  let videoSrc;
+  if(category==='normal'){
+    const normalVideos=await getNormalVideos();
+    if(!normalVideos.length){alert('В папке normal не найдено ни одного MP4-видео.');return}
+    videoSrc=normalVideos[randomNotLast(normalVideos.length,'reward-video-normal')];
+  }else{
+    const videoIndex=randomNotLast(VIDEO_COUNTS[category]||5,'reward-video-'+category)+1;
+    videoSrc='./'+category+'/'+videoIndex+'.mp4';
+  }
   const v=$('rewardVideo');$('rewardPercent').textContent=(result.isRecord?'🏆 Новый рекорд: ':'Результат дня: ')+pct(result.pct);$('rewardQuote').innerHTML='«'+esc(quote[0])+'»<br>— '+esc(quote[1]);
-  v.src='./'+category+'/'+videoIndex+'.mp4';v.muted=false;show('rewardOverlay');document.body.classList.add('reward-open');
+  v.src=videoSrc;v.muted=false;show('rewardOverlay');document.body.classList.add('reward-open');
   try{await v.play();$('rewardSoundBtn').textContent='🔊 Звук включён'}catch(e){v.muted=true;try{await v.play()}catch(_){}$('rewardSoundBtn').textContent='🔇 Включить звук'}
 }
 $('rewardCloseBtn').onclick=closeReward;$('rewardVideo').onended=closeReward;$('rewardSoundBtn').onclick=async()=>{const v=$('rewardVideo');v.muted=!v.muted;$('rewardSoundBtn').textContent=v.muted?'🔇 Включить звук':'🔊 Звук включён';if(v.paused)try{await v.play()}catch(e){}};
